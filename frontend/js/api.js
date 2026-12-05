@@ -28,6 +28,8 @@ const CorkApi = {
   registerBlank(body) { return this.json('/api/blanks', { method: 'POST', body: JSON.stringify(body) }); },
   readyBlank(id) { return this.json(`/api/blanks/${id}/ready`, { method: 'POST' }); },
   tanks() { return this.json('/api/tanks'); },
+  tankLedger() { return this.json('/api/tanks/ledger'); },
+  tankReconcile(body) { return this.json('/api/tanks/ledger/reconcile', { method: 'POST', body: JSON.stringify(body || { repair: true }) }); },
   floatRun(body) { return this.json('/api/float/runs', { method: 'POST', body: JSON.stringify(body) }); },
   sealDraft(body) { return this.json('/api/float/seals', { method: 'POST', body: JSON.stringify(body) }); },
   sealFinal(id) { return this.json(`/api/float/seals/${id}/finalize`, { method: 'POST' }); },
@@ -46,4 +48,12 @@ const CorkApi = {
   stubs() { return Promise.all([this.json('/api/stubs/density'), this.json('/api/stubs/optic')]); },
   handbook() { return this.json('/api/handbook'); },
   blankDetail(id) { return this.json(`/api/blanks/${id}`); },
+  // corkfloat-03：冲坯干度核验 / 候槽簿 / 干度看板
+  dryBoard() { return this.json('/api/dry/board'); },
+  dryTickets() { return this.json('/api/dry/tickets'); },
+  dryWaiting() { return this.json('/api/dry/waiting'); },
+  dryTicket(body) { return this.json('/api/dry/tickets', { method: 'POST', body: JSON.stringify(body) }); },
+  locks() { return this.json('/api/locks'); },
+  lockAcquire(body) { return this.json('/api/locks/acquire', { method: 'POST', body: JSON.stringify(body) }); },
+  lockRelease(body) { return this.json('/api/locks/release', { method: 'POST', body: JSON.stringify(body) }); },
 };

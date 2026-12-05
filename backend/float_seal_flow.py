@@ -5,6 +5,7 @@ import sqlite3
 from datetime import datetime, timezone
 from typing import Any
 
+from backend import dry_flow
 from backend.policy import audit, sync_blank_float_flag
 from backend.rules import RuleError, assert_blank_exists, density_band_ok, float_window_for_grade
 
@@ -37,21 +38,70 @@ def open_float_run(
     dup = conn.execute("SELECT id FROM float_runs WHERE run_code=?", (run_code,)).fetchone()
     if dup:
         raise RuleError("浮选运行号重复")
-    other = conn.execute(
-        "SELECT id FROM float_runs WHERE blank_id=? AND status='浮选中'", (blank_id,)
-    ).fetchone()
-    if other:
-        raise RuleError("该冲坯已有浮选运行中")
-    conn.execute(
-        """
-        INSERT INTO float_runs(run_code, blank_id, tank_id, status, started_at)
-        VALUES(?, ?, ?, '浮选中', ?)
-        """,
-        (run_code, blank_id, tank_id, _now()),
-    )
-    conn.execute("UPDATE float_tanks SET status='占用' WHERE id=?", (tank_id,))
-    conn.execute("UPDATE cork_blanks SET status='浮选中' WHERE id=?", (blank_id,))
-    conn.commit()
+    # corkfloat-03 主链路闸门：冲坯水分未干禁入浮选槽。
+    # 边二（候槽簿）：未干在此直接拒绝，且此前只会落候槽簿，绝不增入槽主行。
+    dry_flow.assert_entry_dry(conn, dict(blank))
+
+    # 争用键「干度入槽锁」临界区：双推/双击只允许一成。
+    with dry_flow.dry_entry_lock(
+        conn,
+        operator=operator,
+        note=f"open {run_code} blank={blank_id} tank={tank_id}",
+    ):
+        dry_flow.begin_immediate(conn)
+        try:
+            # 锁内全部复核（check-then-insert 期间的状态以这里为准）。
+            blank2 = conn.execute(
+                "SELECT * FROM cork_blanks WHERE id=?", (blank_id,)
+            ).fetchone()
+            assert_blank_exists(dict(blank2) if blank2 else None)
+            if blank2["status"] == "作废":
+                raise RuleError("冲坯已作废")
+            tank2 = conn.execute("SELECT * FROM float_tanks WHERE id=?", (tank_id,)).fetchone()
+            if not tank2:
+                raise RuleError("浮选槽不存在")
+            if conn.execute(
+                "SELECT id FROM float_runs WHERE run_code=?", (run_code,)
+            ).fetchone():
+                raise RuleError("浮选运行号重复")
+            if conn.execute(
+                "SELECT id FROM float_runs WHERE blank_id=? AND status='浮选中'",
+                (blank_id,),
+            ).fetchone():
+                raise RuleError("该冲坯已有浮选运行中（干度入槽锁拦截重复推槽）")
+            if conn.execute(
+                "SELECT id FROM float_runs WHERE tank_id=? AND status='浮选中'",
+                (tank_id,),
+            ).fetchone():
+                raise RuleError("浮选槽已有在槽运行，槽位台账计数非空")
+            # 锁内以最新实测水分重验干度，杜绝临界区内换票/伪造。
+            dry_flow.assert_entry_dry(conn, dict(blank2))
+
+            cur = conn.execute(
+                """
+                INSERT INTO float_runs(run_code, blank_id, tank_id, status, started_at)
+                VALUES(?, ?, ?, '浮选中', ?)
+                """,
+                (run_code, blank_id, tank_id, _now()),
+            )
+            run_id = int(cur.lastrowid)
+            conn.execute("UPDATE float_tanks SET status='占用' WHERE id=?", (tank_id,))
+            conn.execute("UPDATE cork_blanks SET status='浮选中' WHERE id=?", (blank_id,))
+            # 候槽簿「确认 → 切正」：回填正式主行 id。
+            dry_flow.convert_wait_for_entry(conn, blank_id, run_id, operator)
+            conn.commit()
+        except RuleError:
+            conn.rollback()
+            raise
+        except sqlite3.IntegrityError as exc:
+            conn.rollback()
+            raise RuleError(
+                f"干度入槽锁争用：入槽主登记唯一守卫拒绝重复落账（{exc}）"
+            ) from exc
+        except Exception:
+            conn.rollback()
+            raise
+
     audit(conn, operator, "float_open", run_code, blank["batch_code"])
     return dict(conn.execute("SELECT * FROM float_runs WHERE run_code=?", (run_code,)).fetchone())
 

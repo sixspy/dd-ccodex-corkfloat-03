@@ -4,7 +4,7 @@ from __future__ import annotations
 import sqlite3
 from typing import Any
 
-from backend import cork_ref
+from backend import cork_ref, tank_ledger
 from backend.rules import DOMAIN_BLURB, PROCESS_STAGES
 from backend.store import timeline_for_blank
 
@@ -24,6 +24,23 @@ def dashboard(conn: sqlite3.Connection) -> dict[str, Any]:
     open_float = conn.execute(
         "SELECT COUNT(*) AS c FROM float_runs WHERE status='浮选中'"
     ).fetchone()["c"]
+    dry_ready = conn.execute(
+        "SELECT COUNT(*) AS c FROM cork_blanks WHERE dry_status='已干'"
+    ).fetchone()["c"]
+    dry_wet = conn.execute(
+        "SELECT COUNT(*) AS c FROM cork_blanks WHERE dry_status='未干'"
+    ).fetchone()["c"]
+    dry_unverified = conn.execute(
+        "SELECT COUNT(*) AS c FROM cork_blanks WHERE dry_status='未核验'"
+    ).fetchone()["c"]
+    wait_holding = conn.execute(
+        "SELECT COUNT(*) AS c FROM float_wait_book WHERE status='候干'"
+    ).fetchone()["c"]
+    try:
+        tank_report = tank_ledger.reconcile(conn)
+        tank_drift = len(tank_report["drift"])
+    except sqlite3.Error:
+        tank_drift = 0
     return {
         "blanks": blanks,
         "float_sealed": sealed,
@@ -31,6 +48,11 @@ def dashboard(conn: sqlite3.Connection) -> dict[str, Any]:
         "stacks": stacks,
         "grains_in_yard": grains_left,
         "open_float_runs": open_float,
+        "dry_ready": dry_ready,
+        "dry_wet": dry_wet,
+        "dry_unverified": dry_unverified,
+        "wait_holding": wait_holding,
+        "tank_drift": tank_drift,
         "stages": PROCESS_STAGES,
         "blurb": DOMAIN_BLURB.strip(),
     }

@@ -23,6 +23,7 @@ def connect(path: Path | None = None) -> sqlite3.Connection:
     conn = sqlite3.connect(str(p), check_same_thread=False)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
+    conn.execute("PRAGMA busy_timeout = 8000")
     return conn
 
 
@@ -43,6 +44,8 @@ CREATE TABLE IF NOT EXISTS cork_blanks (
   nominal_mm REAL NOT NULL,
   status TEXT NOT NULL DEFAULT '登记',
   float_sealed INTEGER NOT NULL DEFAULT 0,
+  dry_status TEXT NOT NULL DEFAULT '未核验',
+  moisture_pct REAL,
   note TEXT DEFAULT '',
   created_at TEXT NOT NULL,
   operator TEXT DEFAULT ''
@@ -156,6 +159,36 @@ CREATE TABLE IF NOT EXISTS flow_locks (
   since TEXT NOT NULL
 );
 
+-- corkfloat-03 干度核验票：冲坯区每票实测水分率，verdict/dry 由服务端按阈值重算
+CREATE TABLE IF NOT EXISTS dry_tickets (
+  id INTEGER PRIMARY KEY,
+  ticket_code TEXT NOT NULL UNIQUE,
+  blank_id INTEGER NOT NULL REFERENCES cork_blanks(id),
+  moisture_pct REAL NOT NULL,
+  verdict TEXT NOT NULL DEFAULT '',
+  dry INTEGER NOT NULL DEFAULT 0,
+  operator TEXT DEFAULT '',
+  note TEXT DEFAULT '',
+  created_at TEXT NOT NULL,
+  checked_at TEXT DEFAULT ''
+);
+
+-- corkfloat-03 候槽簿（边二落库分岔）：湿坯先记候槽，主登记(float_runs)干度确认前不生效；
+-- 干度确认后由入槽事务切正，回填 run_id 并置「已切正」。
+CREATE TABLE IF NOT EXISTS float_wait_book (
+  id INTEGER PRIMARY KEY,
+  wait_code TEXT NOT NULL UNIQUE,
+  blank_id INTEGER NOT NULL REFERENCES cork_blanks(id),
+  ticket_id INTEGER REFERENCES dry_tickets(id),
+  moisture_pct REAL NOT NULL DEFAULT 0,
+  reason TEXT DEFAULT '',
+  status TEXT NOT NULL DEFAULT '候干',
+  run_id INTEGER,
+  operator TEXT DEFAULT '',
+  created_at TEXT NOT NULL,
+  updated_at TEXT DEFAULT ''
+);
+
 CREATE TABLE IF NOT EXISTS policy_audit (
   id INTEGER PRIMARY KEY,
   actor TEXT NOT NULL,
@@ -171,6 +204,11 @@ CREATE INDEX IF NOT EXISTS idx_aperture_blank ON aperture_picks(blank_id, mode);
 CREATE INDEX IF NOT EXISTS idx_steam_blank ON steam_batches(blank_id, closed);
 CREATE INDEX IF NOT EXISTS idx_stacks_blank ON finish_stacks(blank_id);
 CREATE INDEX IF NOT EXISTS idx_ship_stack ON ship_orders(stack_id);
+CREATE INDEX IF NOT EXISTS idx_dry_tickets_blank ON dry_tickets(blank_id, id DESC);
+CREATE INDEX IF NOT EXISTS idx_wait_book_blank ON float_wait_book(blank_id, status);
+-- 双推双成的持久守卫：同一冲坯至多一条「浮选中」入槽主行。
+CREATE UNIQUE INDEX IF NOT EXISTS ux_float_runs_blank_active
+  ON float_runs(blank_id) WHERE status='浮选中';
 """
 
 
@@ -179,6 +217,10 @@ def _migrate_extras(conn: sqlite3.Connection) -> None:
     cols = {r[1] for r in conn.execute("PRAGMA table_info(cork_blanks)")}
     if "origin_year" not in cols:
         conn.execute("ALTER TABLE cork_blanks ADD COLUMN origin_year INTEGER DEFAULT 2024")
+    if "dry_status" not in cols:
+        conn.execute("ALTER TABLE cork_blanks ADD COLUMN dry_status TEXT NOT NULL DEFAULT '未核验'")
+    if "moisture_pct" not in cols:
+        conn.execute("ALTER TABLE cork_blanks ADD COLUMN moisture_pct REAL")
 
 
 def apply_schema(conn: sqlite3.Connection) -> None:

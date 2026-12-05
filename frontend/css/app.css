@@ -64,3 +64,19 @@ table.data td { padding:.4rem .45rem;border-bottom:1px solid #eee3d0; }
 .tone-37 { border-left-color: hsl(261, 38%, 46%); }
 .tone-38 { border-left-color: hsl(264, 38%, 50%); }
 .tone-39 { border-left-color: hsl(267, 38%, 54%); }
+
+/* corkfloat-03 · 干度入槽闸门样式 */
+.badge-dry { background:#d4ebe4; color:#145244; border:1px solid #9fcfc0; }
+.badge-wet { background:#f6d9d4; color:#8c2f24; border:1px solid #e0a79d; }
+.badge-wait { background:#f5e6c8; color:#8a5d12; border:1px solid #e0c489; }
+.badge-muted { background:#ece7db; color:#6b7268; border:1px solid #d3cbb8; }
+.gate-banner { border-left:5px solid #1f6b5c; }
+.gate-line { font-size:.88rem; line-height:1.6; color:#3d4f45; }
+.stat-row { display:flex; flex-wrap:wrap; gap:.5rem; margin-top:.7rem; }
+.stat-pill { display:inline-block; padding:.25rem .7rem; border-radius:999px; background:#e4f2ed; color:#1a5248; font-size:.82rem; font-weight:600; }
+.stat-pill-wet { background:#f6d9d4; color:#8c2f24; }
+.row-wet { background:#fdf3f1; }
+.row-wet td { border-bottom-color:#f0d2cc; }
+.ok-msg { color:#1f6b5c; font-size:.88rem; margin-top:.5rem; }
+select { width:100%; margin:.35rem 0; padding:.45rem; border:1px solid #c9bda8; border-radius:6px; background:#fff; font-size:.88rem; }
+select:disabled { opacity:.55; }

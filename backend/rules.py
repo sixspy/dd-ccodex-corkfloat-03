@@ -79,6 +79,20 @@ def float_window_for_grade(grade: str) -> tuple[float, float]:
     return table.get(grade, (200.0, 300.0))
 
 
+# ---- corkfloat-03：冲坯水分干度闸门 ----
+# 主链路定为「冲坯水分未干禁入浮选槽」。干度以冲坯区实测水分率为准，
+# 阈值边界含等号：moisture_pct <= DRY_MOISTURE_MAX_PCT 判「干」。
+DRY_MOISTURE_MAX_PCT = 14.0
+
+
+def is_dry_moisture(moisture_pct: float) -> bool:
+    """按实测水分率重算干度；任何客户端自报的 dry/verdict 都不得替代本口径。"""
+    try:
+        return float(moisture_pct) <= DRY_MOISTURE_MAX_PCT
+    except (TypeError, ValueError):
+        return False
+
+
 DOMAIN_BLURB = """
 软木塞浮选分选台覆盖冲坯登记、密度浮选封存、孔径外观检选、蒸煮消毒结批、成品垛位与出库扣粒。
 未封存浮选密度不得升正式孔径检选；无合格检选且消毒结批不得出库扣垛粒数。

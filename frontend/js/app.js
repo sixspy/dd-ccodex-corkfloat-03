@@ -71,6 +71,7 @@ createApp({
       <p class="sub">{{user.display_name}} · {{user.role}}</p>
       <button class="nav-btn" :class="{active: tab==='dash'}" @click="setTab('dash')">总览</button>
       <button class="nav-btn" :class="{active: tab==='blank'}" @click="setTab('blank')">冲坯登记</button>
+      <button class="nav-btn" :class="{active: tab==='dry'}" @click="setTab('dry')">干度核验</button>
       <button class="nav-btn" :class="{active: tab==='float'}" @click="setTab('float')">浮选封存</button>
       <button class="nav-btn" :class="{active: tab==='aperture'}" @click="setTab('aperture')">孔径检选</button>
       <button class="nav-btn" :class="{active: tab==='steam'}" @click="setTab('steam')">蒸煮消毒</button>
@@ -83,13 +84,18 @@ createApp({
       <div v-if="tab==='dash' && dash" class="panel">
         <h2>链路总览</h2>
         <div class="stat"><span>冲坯批</span><strong>{{dash.blanks}}</strong></div>
+        <div class="stat"><span>干度已干</span><strong style="color:#1f6b5c">{{dash.dry_ready || 0}}</strong></div>
+        <div class="stat"><span>未干候槽</span><strong :style="{color: (dash.wait_holding || dash.dry_wet) ? '#a33' : ''}">{{dash.wait_holding || 0}} 候干 / {{dash.dry_wet || 0}} 未干</strong></div>
+        <div class="stat"><span>干度未核验</span><strong>{{dash.dry_unverified || 0}}</strong></div>
+        <div class="stat"><span>槽台账漂移</span><strong :style="{color: dash.tank_drift ? '#a33' : '#1f6b5c'}">{{dash.tank_drift || 0}}</strong></div>
         <div class="stat"><span>已封存</span><strong>{{dash.float_sealed}}</strong></div>
         <div class="stat"><span>正式检选</span><strong>{{dash.formal_picks}}</strong></div>
         <div class="stat"><span>在垛粒</span><strong>{{dash.grains_in_yard}}</strong></div>
         <p style="margin-top:.8rem;font-size:.88rem;line-height:1.55;color:#3d4f45">{{dash.blurb}}</p>
-        <p style="margin-top:.5rem;font-size:.85rem;color:#5a6b60">主链：冲坯 → 浮选封存 → 孔径检选 → 蒸煮消毒 → 成品垛位 → 出库扣粒</p>
+        <p style="margin-top:.5rem;font-size:.85rem;color:#5a6b60">主链：冲坯登记 → <strong>冲坯干度核验（水分未干禁入浮选槽·候槽簿分岔）</strong> → 浮选封存 → 孔径检选 → 蒸煮消毒 → 成品垛位 → 出库扣粒</p>
       </div>
-      <ViewBlankDesk v-if="tab==='blank'" :can-write="canWrite" />
+      <ViewBlankDesk v-if="tab==='blank'" :can-write="canWrite" @navigate="setTab" />
+      <ViewDryDesk v-if="tab==='dry'" :can-write="canWrite" />
       <ViewFloatSeal v-if="tab==='float'" :can-write="canWrite" />
       <ViewApertureDesk v-if="tab==='aperture'" :can-write="canWrite" />
       <ViewSteamDesk v-if="tab==='steam'" :can-write="canWrite" />
@@ -101,6 +107,7 @@ createApp({
   `,
 })
   .component("ViewBlankDesk", ViewBlankDesk)
+  .component("ViewDryDesk", ViewDryDesk)
   .component("ViewFloatSeal", ViewFloatSeal)
   .component("ViewApertureDesk", ViewApertureDesk)
   .component("ViewSteamDesk", ViewSteamDesk)

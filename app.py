@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import sqlite3
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -15,6 +16,7 @@ from backend import (
     blank_flow,
     cork_ref,
     density_stub,
+    dry_flow,
     float_seal_flow,
     identity,
     mutex,
@@ -24,6 +26,7 @@ from backend import (
     stack_flow,
     steam_flow,
     store,
+    tank_ledger,
 )
 from backend.db import bootstrap
 from backend.rules import RuleError
@@ -33,13 +36,25 @@ FRONTEND = ROOT / "frontend"
 
 app = FastAPI(title="软木塞浮选分选台", version="1.0.0")
 _conn: sqlite3.Connection | None = None
+_tls = threading.local()
 
 
 def conn() -> sqlite3.Connection:
+    """请求所用 SQLite 连接。
+
+    测试/引导可显式钉住模块级 ``_conn``（如 TestClient 夹具把连接指向临时库）；
+    未钉住时按工作线程取线程私有连接——FastAPI 同步端点跑在线程池，
+    共享同一连接会让并发推槽的事务状态互相串扰（双推压测已暴露），
+    线程私有连接配合「干度入槽锁」与库内唯一守卫保证并发正确性。
+    """
     global _conn
-    if _conn is None:
-        _conn = bootstrap()
-    return _conn
+    if _conn is not None:
+        return _conn
+    c = getattr(_tls, "conn", None)
+    if c is None:
+        c = bootstrap()
+        _tls.conn = c
+    return c
 
 
 @app.on_event("startup")
@@ -187,7 +202,75 @@ def api_blank_detail(
 @app.get("/api/tanks")
 def api_tanks(authorization: str | None = Header(None), x_token: str | None = Header(None)):
     _user(authorization, x_token)
-    return {"ok": True, "items": float_seal_flow.list_tanks(conn())}
+    # 槽位台账口径：状态位 + 由入槽主行反推的槽内计数/平账标志。
+    return {"ok": True, "items": tank_ledger.tank_ledger(conn())}
+
+
+@app.get("/api/tanks/ledger")
+def api_tanks_ledger(authorization: str | None = Header(None), x_token: str | None = Header(None)):
+    _user(authorization, x_token)
+    return {"ok": True, "data": tank_ledger.reconcile(conn())}
+
+
+class TankReconcileBody(BaseModel):
+    repair: bool = True
+
+
+@app.post("/api/tanks/ledger/reconcile")
+def api_tanks_ledger_reconcile(
+    body: TankReconcileBody,
+    authorization: str | None = Header(None),
+    x_token: str | None = Header(None),
+):
+    u = _user(authorization, x_token, write=True)
+    return {"ok": True, "data": tank_ledger.reconcile(conn(), repair=body.repair, operator=u["username"])}
+
+
+# ---- corkfloat-03：冲坯干度核验与候槽簿（边二落库分岔）----
+
+@app.get("/api/dry/board")
+def api_dry_board(authorization: str | None = Header(None), x_token: str | None = Header(None)):
+    _user(authorization, x_token)
+    return {"ok": True, "data": dry_flow.board(conn())}
+
+
+@app.get("/api/dry/tickets")
+def api_dry_tickets(authorization: str | None = Header(None), x_token: str | None = Header(None)):
+    _user(authorization, x_token)
+    return {"ok": True, "items": dry_flow.list_tickets(conn())}
+
+
+@app.get("/api/dry/waiting")
+def api_dry_waiting(authorization: str | None = Header(None), x_token: str | None = Header(None)):
+    _user(authorization, x_token)
+    return {"ok": True, "items": dry_flow.list_waiting(conn())}
+
+
+class DryTicketBody(BaseModel):
+    ticket_code: str
+    blank_id: int
+    moisture_pct: float
+    note: str = ""
+    # 注意：不声明 verdict/dry/dry_ready/slot_enterable 等字段——
+    # Pydantic 默认忽略额外字段，干度结论一律由服务端按实测水分重算。
+
+
+@app.post("/api/dry/tickets")
+def api_dry_ticket(
+    body: DryTicketBody,
+    authorization: str | None = Header(None),
+    x_token: str | None = Header(None),
+):
+    u = _user(authorization, x_token, write=True)
+    result = dry_flow.record_ticket(
+        conn(),
+        ticket_code=body.ticket_code,
+        blank_id=body.blank_id,
+        moisture_pct=body.moisture_pct,
+        operator=u["username"],
+        note=body.note,
+    )
+    return {"ok": True, **result}
 
 
 class FloatOpen(BaseModel):
